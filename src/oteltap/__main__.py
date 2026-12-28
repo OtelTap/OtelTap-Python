@@ -32,11 +32,15 @@ def _parse_args() -> argparse.Namespace:
         "--port",
         type=int,
         default=DEFAULT_OTLP_HTTP_PORT,
-        help=f"HTTP port to listen on (default: {DEFAULT_OTLP_HTTP_PORT})",
+        help=f"HTTP port to listen on, or 0 for a free port (default: {DEFAULT_OTLP_HTTP_PORT})",
     )
     parser.add_argument("--await-span", metavar="REGEX", help="Exit 0 once a span whose name matches this regex is received")
-    parser.add_argument("--await-log", metavar="REGEX", help="Exit 0 once a log record whose body matches this regex is received")
-    parser.add_argument("--await-metric", metavar="REGEX", help="Exit 0 once a metric whose name matches this regex is received")
+    parser.add_argument(
+        "--await-log", metavar="REGEX", help="Exit 0 once a log record whose body matches this regex is received",
+    )
+    parser.add_argument(
+        "--await-metric", metavar="REGEX", help="Exit 0 once a metric whose name matches this regex is received",
+    )
     return parser.parse_args()
 
 
@@ -49,21 +53,25 @@ async def _run(args: argparse.Namespace) -> None:
     )
 
     async with OtelTapHttpProtobufReceiver(settings) as receiver:
-        print(f"Listening for OTLP/HTTP telemetry on port {args.port}")
+        print(f"Listening for OTLP/HTTP telemetry on port {receiver.http_port}", flush=True)
 
         awaitables = []
         if args.await_span is not None:
             print(f"Awaiting a span whose name matches '{args.await_span}'...")
             span_pattern = re.compile(args.await_span)
-            awaitables.append(receiver.await_trace(lambda span: span_pattern.search(span.name) is not None))
+            awaitables.append(receiver.await_trace(lambda span, _resource, _scope: span_pattern.search(span.name) is not None))
         if args.await_log is not None:
             print(f"Awaiting a log record whose body matches '{args.await_log}'...")
             log_pattern = re.compile(args.await_log)
-            awaitables.append(receiver.await_log(lambda log: log_pattern.search(log.body.string_value) is not None))
+            awaitables.append(receiver.await_log(
+                lambda log, _resource, _scope: log_pattern.search(log.body.string_value) is not None,
+            ))
         if args.await_metric is not None:
             print(f"Awaiting a metric whose name matches '{args.await_metric}'...")
             metric_pattern = re.compile(args.await_metric)
-            awaitables.append(receiver.await_metric(lambda metric: metric_pattern.search(metric.name) is not None))
+            awaitables.append(receiver.await_metric(
+                lambda metric, _resource, _scope: metric_pattern.search(metric.name) is not None,
+            ))
 
         if not awaitables:
             # Nothing to await: just keep receiving (and printing) telemetry until interrupted (Ctrl+C).
@@ -71,18 +79,18 @@ async def _run(args: argparse.Namespace) -> None:
             return
 
         # Exit as soon as any one of the requested spans/logs/metrics is matched.
-        tasks = [asyncio.ensure_future(awaitable) for awaitable in awaitables]
         try:
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(awaitables, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for task in tasks:
+            for task in awaitables:
                 if not task.done():
                     task.cancel()
 
-        # Print the matched message as nicely formatted JSON, as the very last output before exiting.
-        for task in done:
-            message = task.result()
-            print(f"Received a match:")
+    # Stop has drained the native printer, so the match is the last output.
+    for task in done:
+        message = task.result()
+        if message is not None:
+            print("Received a match:")
             print(MessageToJson(message))
 
 

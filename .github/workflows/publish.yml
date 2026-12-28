@@ -42,21 +42,25 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Clone OtelTap-Rust
-        run: git clone https://github.com/OtelTap/OtelTap-Rust.git oteltap-rust
+      - name: Check out OtelTap-Rust
+        uses: actions/checkout@v4
+        with:
+          repository: OtelTap/OtelTap-Rust
+          ref: 4ce8c220cd3eb46b316dd272274aa10f92f08076
+          path: oteltap-rust
 
       - name: Install Rust target ${{ matrix.target }}
         run: rustup target add ${{ matrix.target }}
 
       - name: Build oteltap-core (${{ matrix.target }})
-        working-directory: oteltap-rust/oteltap-core
-        run: cargo build --release --target ${{ matrix.target }}
+        working-directory: oteltap-rust
+        run: cargo build --locked --release -p oteltap-core --target ${{ matrix.target }}
 
       - name: Upload native binary (${{ matrix.lib_name }})
         uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.lib_name }}
-          path: oteltap-rust/oteltap-core/target/${{ matrix.target }}/release/${{ matrix.lib_name }}
+          path: oteltap-rust/target/${{ matrix.target }}/release/${{ matrix.lib_name }}
           if-no-files-found: error
 
   publish:

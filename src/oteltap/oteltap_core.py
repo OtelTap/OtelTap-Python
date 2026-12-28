@@ -3,7 +3,17 @@
 import ctypes
 import os
 import platform
-from enum import IntFlag
+from enum import IntEnum, IntFlag
+
+
+class OtelTapStatus(IntEnum):
+    """Status codes returned by the native receiver."""
+
+    OK = 0
+    START_FAILED = -1
+    INVALID_HANDLE = -2
+    INVALID_ARGUMENT = -3
+    PORT_TAKEN = -4
 
 
 class OtelTapFlags(IntFlag):
@@ -57,6 +67,9 @@ class OtelTapCore:
     # int oteltap_stop_receiving(ulong handle)
     _lib.oteltap_stop_receiving.argtypes = [ctypes.c_uint64]
     _lib.oteltap_stop_receiving.restype = ctypes.c_int32
+
+    _lib.oteltap_get_port.argtypes = [ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint16)]
+    _lib.oteltap_get_port.restype = ctypes.c_int32
 
     # int oteltap_poll_trace(ulong handle, ulong timeoutMs, out nint outBuf, out nuint outLen)
     _lib.oteltap_poll_trace.argtypes = [
@@ -118,20 +131,28 @@ class OtelTapCore:
         return OtelTapCore._lib.oteltap_stop_receiving(handle)
 
     @staticmethod
+    def oteltap_get_port(handle: int) -> tuple[int, int]:
+        """Returns the status and the actual listening port."""
+
+        out_port = ctypes.c_uint16()
+        status = OtelTapCore._lib.oteltap_get_port(handle, ctypes.byref(out_port))
+        return status, out_port.value
+
+    @staticmethod
     def oteltap_poll_trace(handle: int, timeout_ms: int) -> tuple[int, bytes | None]:
-        """Polls for a trace span. On success, returns a protobuf-encoded Span."""
+        """Polls for a protobuf-encoded ResourceSpans."""
 
         return OtelTapCore._internal_poll(OtelTapCore._lib.oteltap_poll_trace, handle, timeout_ms)
 
     @staticmethod
     def oteltap_poll_log(handle: int, timeout_ms: int) -> tuple[int, bytes | None]:
-        """Polls for a log record. Same buffer ownership rules as oteltap_poll_trace."""
+        """Polls for a protobuf-encoded ResourceLogs."""
 
         return OtelTapCore._internal_poll(OtelTapCore._lib.oteltap_poll_log, handle, timeout_ms)
 
     @staticmethod
     def oteltap_poll_metric(handle: int, timeout_ms: int) -> tuple[int, bytes | None]:
-        """Polls for a metric. Same buffer ownership rules as oteltap_poll_trace."""
+        """Polls for a protobuf-encoded ResourceMetrics."""
 
         return OtelTapCore._internal_poll(OtelTapCore._lib.oteltap_poll_metric, handle, timeout_ms)
 
@@ -141,7 +162,7 @@ class OtelTapCore:
         out_len = ctypes.c_size_t()
         result = native_func(handle, timeout_ms, ctypes.byref(out_buf), ctypes.byref(out_len))
 
-        if result != 0 or not out_buf.value or out_len.value == 0:
+        if result != OtelTapStatus.OK or out_buf.value is None:
             return result, None
 
         data = ctypes.string_at(out_buf.value, out_len.value)

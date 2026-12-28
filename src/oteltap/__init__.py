@@ -3,6 +3,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .exceptions import OtelTapError, OtelTapInitializationError, OtelTapPollingError
+from .oteltap_core import OtelTapStatus
 from .oteltap_http_protobuf_receiver import OtelTapHttpProtobufReceiver
 from .oteltap_http_protobuf_receiver_settings import OtelTapHttpProtobufReceiverSettings
 
@@ -17,6 +18,7 @@ __all__ = [
     "OtelTapError",
     "OtelTapInitializationError",
     "OtelTapPollingError",
+    "OtelTapStatus",
     "OtelTapHttpProtobufReceiver",
     "OtelTapHttpProtobufReceiverSettings",
 ]

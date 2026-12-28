@@ -11,11 +11,11 @@ class OtelTapHttpProtobufReceiverSettings:
     (e.g. `logging.getLogger("oteltap")`) to observe receiver activity.
     """
 
-    http_port: int
-    """HTTP port number to listen on."""
+    http_port: int = 0
+    """HTTP port to listen on, or 0 (default) to let the OS choose a free port."""
 
     listen_on_all_interfaces: bool = False
-    """Should the receiver listen on all network interfaces. When False (default), listens only on loopback interface (127.0.0.1)."""
+    """Listen on all interfaces instead of only on loopback (127.0.0.1)."""
 
     print_traces_as_ndjson: bool = False
     """Should traces be printed into standard output (as NDJSON)."""

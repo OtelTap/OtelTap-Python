@@ -26,21 +26,15 @@ When testing a service that emits OpenTelemetry data, you usually want to:
 `OtelTapHttpProtobufReceiver` does all of this from plain Python:
 
 - **Receives** OTLP/HTTP (protobuf) traces, logs, and metrics on a local port.
-- Lets you **await** a specific span/log/metric matching a predicate, or **stream** everything as an `AsyncIterator`.
-- **Prints incoming telemetry to the console as NDJSON**, one compact JSON object per line — handy for humans, CI logs, and AI coding agents ("copilots") tailing test output.
-- **Re-emits** everything it receives to another OTLP/HTTP endpoint, so your usual pipelines/visualizers keep working unmodified while the tap is attached.
+- Lets you **await** an individual span, log record, or metric using a predicate that also receives its resource and instrumentation scope, or **stream** complete resource groups.
+- **Prints incoming telemetry as NDJSON**, one line per span, log record, or metric with its resource and scope (for example, `{"resource":...,"scope":...,"span":...}`).
+- **Re-emits** telemetry to another OTLP/HTTP(S) endpoint, preserving request headers such as authorization. HTTPS uses public trust roots.
 
 ## How it works
 
-`OtelTapHttpProtobufReceiver` is a thin, safe Python wrapper around the native `oteltap_core` library (built from [OtelTap-Rust](https://github.com/OtelTap/OtelTap-Rust)), which it calls via `ctypes` (see `src/oteltap/oteltap_core.py`). Under the hood, `oteltap_core` listens on `127.0.0.1:<port>` for standard OTLP/HTTP protobuf requests (`/v1/traces`, `/v1/logs`, `/v1/metrics`), decodes them, and hands each item back to Python, which:
+The native `oteltap_core` library listens on loopback by default and handles OTLP/HTTP requests at `/v1/traces`, `/v1/logs`, and `/v1/metrics`. It also handles console printing and re-emission. Python polls the library via `ctypes`, sends each resource group to stream subscribers, and checks pending predicates against individual items.
 
-- Parses it into the corresponding generated OTLP protobuf message (`Span`, `LogRecord`, `Metric` — from the [`opentelemetry-proto`](https://pypi.org/project/opentelemetry-proto/) package).
-- Fans it out to any active `stream_traces`/`stream_logs`/`stream_metrics` subscribers and any matching `await_trace`/`await_log`/`await_metric` predicates.
-- Optionally prints it to the console as NDJSON and/or re-emits it to another OTLP/HTTP endpoint, both handled natively by `oteltap_core`.
-
-Background polling tasks (one per signal type, run via `asyncio.to_thread`) continuously pull decoded items from the native library and dispatch them; `stop()` (or exiting the `async with` block) stops the receiver, cancels the polling tasks, and releases the native handle.
-
-> **Note:** only the **OTLP/HTTP protobuf** transport is supported (`Content-Type: application/x-protobuf`) — this is the recommended encoding for OTLP over HTTP (the OTLP spec treats HTTP/JSON as debug-only). OTLP/gRPC is not implemented.
+> **Transport:** Use OTLP/HTTP protobuf (`Content-Type: application/x-protobuf`). Request bodies can be uncompressed or gzip-compressed (`Content-Encoding: gzip`). Other encodings return `415 Unsupported Media Type`. OTLP/gRPC and OTLP/HTTP JSON are not supported.
 
 ## Installation
 
@@ -58,7 +52,7 @@ from oteltap import OtelTapHttpProtobufReceiver, OtelTapHttpProtobufReceiverSett
 
 async def main():
     settings = OtelTapHttpProtobufReceiverSettings(
-        http_port=4318,
+        http_port=0,  # Default: let the OS choose a free port.
         listen_on_all_interfaces=False,
         print_traces_as_ndjson=True,
         print_logs_as_ndjson=True,
@@ -69,26 +63,25 @@ async def main():
     )
 
     async with OtelTapHttpProtobufReceiver(settings) as receiver:
-        # ... exercise the system under test, which sends OTLP to http://localhost:4318 ...
-
-        # Await a specific span matching a predicate:
-        span = await receiver.await_trace(lambda s: s.name == "checkout")
-
-        # ...or stream everything as it arrives:
-        async for log in receiver.stream_logs():
-            print(log.body)
+        checkout = receiver.await_trace(lambda span, resource, scope: span.name == "checkout", timeout=5)
+        traces = receiver.stream_traces()
+        # ... point the system under test at f"http://127.0.0.1:{receiver.http_port}" and exercise it ...
+        span = await checkout
+        assert span is not None
+        resource_spans = await anext(traces)
 
 asyncio.run(main())
 ```
 
 | Member | Purpose |
 |---|---|
-| `OtelTapHttpProtobufReceiver(settings)` + `start()` / `async with ...` | Starts a receiver on `settings.http_port`. Raises `OtelTapInitializationError` on failure. |
-| `stream_traces()` / `stream_logs()` / `stream_metrics()` | Returns an `AsyncIterator[T]` yielding every received item of that signal type. |
-| `await_trace(predicate, timeout=None)` / `await_log(...)` / `await_metric(...)` | Returns a coroutine that completes as soon as a received item matches `predicate`. |
-| `stop()` / `__aexit__` | Stops the receiver, cancels background polling, and releases the native handle. |
+| `OtelTapHttpProtobufReceiver(settings)` + `start()` / `async with ...` | Starts on `settings.http_port`. If the port is taken, `OtelTapInitializationError.status_code` is `OtelTapStatus.PORT_TAKEN`. |
+| `http_port` | The actual listening port, including the one assigned when settings specify `0`. `None` when stopped. |
+| `stream_traces()` / `stream_logs()` / `stream_metrics()` | Subscribes immediately and yields `ResourceSpans` / `ResourceLogs` / `ResourceMetrics`, even if iteration starts later. |
+| `await_trace(predicate, timeout=None)` / `await_log(...)` / `await_metric(...)` | Registers immediately and returns a Future for the first matching `Span` / `LogRecord` / `Metric`. Each item fulfills at most one waiter: the earliest matching one. A timeout raises `asyncio.TimeoutError`. |
+| `stop()` / `__aexit__` | Stops the receiver, ends streams, and resolves pending waits with `None`. |
 
-`Span`, `LogRecord`, and `Metric` are the standard `opentelemetry-proto` generated types, so all the usual fields (attributes, status, resource, etc.) are available directly on the objects you await or stream.
+Predicates take `(item, resource, scope)`. Resource and scope are `None` when omitted by the sender. All messages are standard [`opentelemetry-proto`](https://pypi.org/project/opentelemetry-proto/) generated types.
 
 ## Command-line interface
 
@@ -102,6 +95,9 @@ oteltap
 oteltap --port 4318 --await-span "(checkout|payment)"
 oteltap --await-log "user .* logged in"
 oteltap --await-metric "request_count"
+
+# Ask the OS for a free port and print the actual listening port:
+oteltap --port 0
 ```
 
 `--await-span`/`--await-log`/`--await-metric` each take a regex; if several are given, the CLI exits as soon as *any one* of them matches. With none given, it runs until manually interrupted.
@@ -109,7 +105,7 @@ oteltap --await-metric "request_count"
 ## Prerequisites & building from source
 
 - Python 3.10+.
-- [Rust toolchain](https://rustup.rs/) — edition 2024, so **Rust 1.85 or newer** — only required to build the native `oteltap_core` dependency yourself (the published package already bundles prebuilt binaries).
+- [Rust toolchain](https://rustup.rs/) **1.88 or newer** is only required to build `oteltap_core` yourself (the published package bundles prebuilt binaries).
 - A checkout of **[OtelTap-Rust](https://github.com/OtelTap/OtelTap-Rust) as a sibling directory** to this repo — i.e. both `OtelTap-Rust/` and `OtelTap-Python/` under the same parent folder — if you need to rebuild `oteltap_core` from source.
 
 ```
@@ -121,11 +117,12 @@ some-parent-folder/
 Build the native library and drop it into place:
 
 ```sh
-cd ../OtelTap-Rust/oteltap-core
-cargo build --release
+cd ../OtelTap-Rust
+git checkout --detach 4ce8c220cd3eb46b316dd272274aa10f92f08076
+cargo build --locked --release -p oteltap-core
 ```
 
-Then copy the resulting binary (`oteltap_core.dll` / `liboteltap_core.so` / `liboteltap_core.dylib`, depending on OS) into `src/oteltap/native/` in this repo.
+Then copy the resulting binary (`oteltap_core.dll` / `liboteltap_core.so` / `liboteltap_core.dylib`, depending on OS) from the Rust workspace's `target/release/` into `src/oteltap/native/` in this repo. Older core binaries return individual items instead of resource groups and are not compatible.
 
 Install the Python package in editable mode:
 
