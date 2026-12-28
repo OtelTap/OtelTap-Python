@@ -34,6 +34,11 @@ def _parse_args() -> argparse.Namespace:
         default=DEFAULT_OTLP_HTTP_PORT,
         help=f"HTTP port to listen on, or 0 for a free port (default: {DEFAULT_OTLP_HTTP_PORT})",
     )
+    parser.add_argument(
+        "--listen-on-all-interfaces",
+        action="store_true",
+        help="Listen on all IPv4 interfaces (0.0.0.0) instead of only on loopback (127.0.0.1)",
+    )
     parser.add_argument("--await-span", metavar="REGEX", help="Exit 0 once a span whose name matches this regex is received")
     parser.add_argument(
         "--await-log", metavar="REGEX", help="Exit 0 once a log record whose body matches this regex is received",
@@ -47,6 +52,7 @@ def _parse_args() -> argparse.Namespace:
 async def _run(args: argparse.Namespace) -> None:
     settings = OtelTapHttpProtobufReceiverSettings(
         http_port=args.port,
+        listen_on_all_interfaces=args.listen_on_all_interfaces,
         print_traces_as_ndjson=True,
         print_logs_as_ndjson=True,
         print_metrics_as_ndjson=True,

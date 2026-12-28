@@ -1,6 +1,7 @@
 import asyncio
 import gzip
 import json
+import socket
 import sys
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -20,8 +21,8 @@ from oteltap import (
 TIMEOUT = 5
 
 
-def post(port, signal, body, **headers):
-    connection = HTTPConnection("127.0.0.1", port, timeout=TIMEOUT)
+def post(port, signal, body, *, host="127.0.0.1", **headers):
+    connection = HTTPConnection(host, port, timeout=TIMEOUT)
     try:
         connection.request("POST", f"/v1/{signal}", body, {"Content-Type": "application/x-protobuf", **headers})
         return connection.getresponse().status
@@ -152,10 +153,20 @@ def test_port_conflict_timeout_and_stop():
     asyncio.run(run())
 
 
-def test_cli_reports_assigned_port_and_prints_per_span_ndjson():
+@pytest.mark.parametrize("listen_on_all_interfaces", [False, True])
+def test_cli_reports_assigned_port_and_prints_per_span_ndjson(listen_on_all_interfaces):
+    args = ["--listen-on-all-interfaces"] if listen_on_all_interfaces else []
+    host = "127.0.0.2" if listen_on_all_interfaces else "127.0.0.1"
+    if listen_on_all_interfaces:
+        with socket.socket() as probe:
+            try:
+                probe.bind((host, 0))
+            except OSError:
+                pytest.skip(f"Alternate loopback address {host} is unavailable")
+
     async def run():
         process = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "oteltap", "--port", "0", "--await-span", "^second$",
+            sys.executable, "-m", "oteltap", "--port", "0", "--await-span", "^second$", *args,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         try:
@@ -168,7 +179,7 @@ def test_cli_reports_assigned_port_and_prints_per_span_ndjson():
             scope.scope.name = "test-scope"
             scope.spans.add(name="first")
             scope.spans.add(name="second")
-            assert await asyncio.to_thread(post, port, "traces", request.SerializeToString()) == 200
+            assert await asyncio.to_thread(post, port, "traces", request.SerializeToString(), host=host) == 200
             stdout, stderr = await asyncio.wait_for(process.communicate(), TIMEOUT)
             assert process.returncode == 0, stderr.decode()
             rows = [json.loads(line) for line in stdout.splitlines() if line.startswith(b'{"resource":')]

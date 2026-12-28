@@ -98,6 +98,9 @@ oteltap --await-metric "request_count"
 
 # Ask the OS for a free port and print the actual listening port:
 oteltap --port 0
+
+# Listen on all IPv4 interfaces instead of only on loopback:
+oteltap --listen-on-all-interfaces
 ```
 
 `--await-span`/`--await-log`/`--await-metric` each take a regex; if several are given, the CLI exits as soon as *any one* of them matches. With none given, it runs until manually interrupted.
