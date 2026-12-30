@@ -117,29 +117,14 @@ oteltap --listen-on-all-interfaces
 
 - Python 3.10+.
 - [Rust toolchain](https://rustup.rs/) **1.88 or newer** is only required to build `oteltap_core` yourself (the published package bundles prebuilt binaries).
-- A checkout of **[OtelTap-Rust](https://github.com/OtelTap/OtelTap-Rust) as a sibling directory** to this repo — i.e. both `OtelTap-Rust/` and `OtelTap-Python/` under the same parent folder — if you need to rebuild `oteltap_core` from source.
-
-```
-some-parent-folder/
-├── OtelTap-Rust/       <-- clone here
-└── OtelTap-Python/     <-- this repo
-```
-
-Build the native library and drop it into place:
+From the OtelTap-Python checkout, build the pinned [`oteltap-core`](https://crates.io/crates/oteltap-core) release and install the Python package in editable mode:
 
 ```sh
-cd ../OtelTap-Rust
-git checkout --detach 4ce8c220cd3eb46b316dd272274aa10f92f08076
-cargo build --locked --release -p oteltap-core
-```
-
-Then copy the resulting binary (`oteltap_core.dll` / `liboteltap_core.so` / `liboteltap_core.dylib`, depending on OS) from the Rust workspace's `target/release/` into `src/oteltap/native/` in this repo. Older core binaries return individual items instead of resource groups and are not compatible.
-
-Install the Python package in editable mode:
-
-```sh
+python scripts/build-native.py
 pip install -e .
 ```
+
+The build script downloads the crate from crates.io, builds with its published lockfile, and stages the native library in `src/oteltap/native/`. No OtelTap-Rust checkout is needed.
 
 ## Project layout
 

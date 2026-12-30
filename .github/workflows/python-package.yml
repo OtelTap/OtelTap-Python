@@ -20,20 +20,12 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: Check out OtelTap-Rust
-      uses: actions/checkout@v4
-      with:
-        repository: OtelTap/OtelTap-Rust
-        ref: 4ce8c220cd3eb46b316dd272274aa10f92f08076
-        path: oteltap-rust
-    - name: Build and stage the native receiver
-      run: |
-        cargo build --locked --release -p oteltap-core --manifest-path oteltap-rust/Cargo.toml
-        cp oteltap-rust/target/release/liboteltap_core.so src/oteltap/native/
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ matrix.python-version }}
+    - name: Build and stage the native receiver from crates.io
+      run: python scripts/build-native.py
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip

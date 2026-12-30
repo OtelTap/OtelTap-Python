@@ -64,14 +64,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out OtelTap-Rust
-        uses: actions/checkout@v4
-        with:
-          repository: OtelTap/OtelTap-Rust
-          ref: 4ce8c220cd3eb46b316dd272274aa10f92f08076
-          path: oteltap-rust
-          persist-credentials: false
-
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -108,8 +100,7 @@ jobs:
           LIBRARY: ${{ matrix.library }}
         run: |
           rustup target add $env:RUST_TARGET
-          cargo build --locked --release -p oteltap-core --manifest-path oteltap-rust/Cargo.toml --target $env:RUST_TARGET
-          Copy-Item "oteltap-rust/target/$env:RUST_TARGET/release/$env:LIBRARY" src/oteltap/native/
+          python scripts/build-native.py --target $env:RUST_TARGET
           python -m pip install build
           python -m build --wheel
           python .github/scripts/smoke-wheel.py dist $env:PLATFORM_TAG $env:LIBRARY
