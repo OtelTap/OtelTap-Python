@@ -38,11 +38,19 @@ The native `oteltap_core` library listens on loopback by default and handles OTL
 
 ## Installation
 
-OtelTap is published on [PyPI](https://pypi.org/project/oteltap/) as the [`oteltap`](https://pypi.org/project/oteltap/) package, with a native `oteltap_core` binary bundled for Windows, Linux, and macOS (x64) — no separate Rust toolchain or build step required for consumers.
+OtelTap is available on [PyPI](https://pypi.org/project/oteltap/) as the [`oteltap`](https://pypi.org/project/oteltap/) package. pip selects the wheel for your Python's platform and architecture, and each wheel bundles the matching native library. Installing a wheel does not require Rust.
+
+| Platform | Architectures |
+|---|---|
+| Windows | x86-64, ARM64 |
+| macOS 11 or later | x86-64, ARM64 (Apple Silicon) |
+| Linux with glibc 2.28 or later | x86-64, ARM64 |
 
 ```sh
 pip install oteltap
 ```
+
+Releases publish wheels only. To build for another platform, see [Building from source](#prerequisites--building-from-source).
 
 ## Usage
 
