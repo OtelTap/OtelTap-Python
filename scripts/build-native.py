@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 CRATE = "oteltap-core"
-VERSION = "0.1.0"
-SHA256 = "c2ea43b6d46e6fe464f602b1cd0f29befec4109c174055e9a6c87b2aaada7192"
+VERSION = "2.0.0"
+SHA256 = "2f2b6fcf5dc1611fcbeb059d2c8c794246aa5c3b2dc83204cdaccca6a8bb5219"
 ROOT = Path(__file__).resolve().parents[1]
 
 
