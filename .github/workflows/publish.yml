@@ -116,6 +116,9 @@ jobs:
     needs: wheels
     runs-on: ubuntu-latest
     environment: ${{ inputs.target }}
+    permissions:
+      contents: read
+      id-token: write  # Trusted publishing to PyPI.
 
     steps:
       - uses: actions/setup-python@v6
@@ -145,7 +148,4 @@ jobs:
 
       - name: Publish to PyPI
         if: inputs.target == 'pypi'
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: python -m twine upload dist/*.whl
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
