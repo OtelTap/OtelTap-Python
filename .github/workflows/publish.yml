@@ -102,7 +102,7 @@ jobs:
           rustup target add $env:RUST_TARGET
           python scripts/build-native.py --target $env:RUST_TARGET
           python -m pip install build
-          python -m build --wheel
+          python -m build --wheel --config-setting="--build-option=--plat-name=$env:PLATFORM_TAG"
           python .github/scripts/smoke-wheel.py dist $env:PLATFORM_TAG $env:LIBRARY
 
       - uses: actions/upload-artifact@v4
