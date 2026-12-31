@@ -118,7 +118,7 @@ jobs:
     environment: ${{ inputs.target }}
     permissions:
       contents: read
-      id-token: write  # Trusted publishing to PyPI.
+      id-token: write  # Trusted publishing to PyPI and TestPyPI.
 
     steps:
       - uses: actions/setup-python@v6
@@ -141,10 +141,9 @@ jobs:
 
       - name: Publish to TestPyPI
         if: inputs.target == 'testpypi'
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.TEST_PYPI_API_TOKEN }}
-        run: python -m twine upload --repository-url https://test.pypi.org/legacy/ dist/*.whl
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
 
       - name: Publish to PyPI
         if: inputs.target == 'pypi'
